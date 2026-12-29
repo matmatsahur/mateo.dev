@@ -15,7 +15,7 @@ button:hover{background:#ffa14f}button:active{transform:translateY(1px)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--bone);outline-offset:3px}
 button:disabled{background:#2a2620;color:var(--bone);cursor:progress}
 #bar{position:absolute;inset:0 auto 0 0;width:0;background:#7a3f12;transition:width .3s}
-#vr{background:var(--bone)}#vr:hover{background:#fff4d8}.ghost{background:#2a2620;color:var(--bone)}.ghost:hover{background:#3a342b}
+.govr{background:var(--bone)}.govr:hover{background:#fff4d8}.ghost{background:#2a2620;color:var(--bone)}.ghost:hover{background:#3a342b}
 #vrnote{color:var(--dust);max-width:52ch}#vrnote:empty{display:none}
 .how{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:22px 38px;padding-top:6px}
 .how h2{font-size:17px;font-weight:600;margin-bottom:8px;color:var(--ember)}

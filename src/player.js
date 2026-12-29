@@ -38,7 +38,8 @@ export class Player {
     if (this.vr) { this.placeRig(p); } else { this.rig.position.set(0, 0, 0); this.rig.quaternion.identity(); this.syncCam(1); }
     this.hands.forEach((h, i) => { h.pos.copy(p).add(_a.set(i ? .3 : -.3, -.3, 0)); h.plant = null; });
   }
-  placeRig(p) { const xc = this.game.renderer.xr.getCamera(); const h = _a.copy(this.camera.position); this.rig.quaternion.setFromAxisAngle(UP, this.yaw); h.applyQuaternion(this.rig.quaternion); this.rig.position.copy(p).sub(h); }
+  placeRig(p) { const e = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ'); this.rig.quaternion.setFromAxisAngle(UP, this.yaw - e.y); this.anchor(p); } // look towards yaw however you are standing in your room
+  anchor(p) { this.rig.position.copy(p).sub(_a.copy(this.camera.position).applyQuaternion(this.rig.quaternion)); this.rig.updateMatrixWorld(true); this.arms.reset(); }
   fwd(out) { return out.set(0, 0, -1).applyQuaternion(this.vr ? this.camera.getWorldQuaternion(_q) : this.camera.quaternion); }
   noise(pos, radius, kind) { this.loud = Math.max(this.loud, Math.min(1, radius / 16)); this.game.noise(pos, radius, kind); }
   slap(i, pos, strength, kind) { this.game.audio.slap(pos, strength, kind); this.game.dust(pos, strength); if (this.vr) { const s = this.xr[i].src, a = s && s.gamepad && s.gamepad.hapticActuators && s.gamepad.hapticActuators[0]; a && a.pulse && a.pulse(clamp(.15 + strength * .75, 0, 1), 28 + strength * 45); } }
@@ -122,10 +123,11 @@ export class Player {
   }
   endVR() { this.vr = false; this.rig.position.set(0, 0, 0); this.rig.quaternion.identity(); this.arms.reset(); this.camY = this.body.pos.y; this.syncCam(1); }
   updateVR(dt) {
-    const cam = this.camera; if (this.needPlace > 0) { if (cam.position.lengthSq() > 0 || --this.needPlace === 0) { this.needPlace = 0; this.placeRig(this.body.pos); this.arms.reset(); } else return; }
+    const cam = this.camera; if (this.needPlace > 0) { if (cam.position.lengthSq() > 0 || --this.needPlace === 0) { this.needPlace = 0; this.placeRig(this.body.pos); } else return; }
     const xr = this.game.renderer.xr, fr = xr.getFrame && xr.getFrame(), ref = xr.getReferenceSpace && xr.getReferenceSpace(), vp = fr && ref && fr.getViewerPose(ref);
     if (vp) { const t = vp.transform; cam.position.set(t.position.x, t.position.y, t.position.z); cam.quaternion.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w); cam.updateMatrix(); } // this frame's pose, not last frame's
     this.rig.updateMatrixWorld(true); const head = new V3().setFromMatrixPosition(cam.matrixWorld);
+    if (head.distanceTo(this.body.pos) > .6) { this.anchor(this.body.pos); head.setFromMatrixPosition(cam.matrixWorld); } // recentred, or headset back on: carry on from where the ape is
     const tg = this.xr.map((x, i) => {
       if (x.src && x.grip) { x.pos.setFromMatrixPosition(x.grip.matrixWorld); x.ray.matrixWorld.decompose(_b, x.quat, _c); x.pos.addScaledVector(_a.set(0, 0, -1).applyQuaternion(x.quat), .07); } else { x.pos.copy(head).add(_a.set(i ? .25 : -.25, -.35, -.2).applyQuaternion(this.rig.quaternion)); x.quat.copy(this.rig.quaternion); }
       return x.pos.clone();
@@ -147,10 +149,10 @@ export class Player {
       if (sq && !x.squeeze && !this.held && !this.frozen) this.pickRock(this.hands[i].pos, .32, i);
       if (!sq && x.squeeze && this.held && this.held.hand === i) { const H = x.hist, v = new V3(); if (H.length > 2) { let t = 0; for (let j = 1; j < H.length; j++) t += H[j][1]; v.copy(H[H.length - 1][0]).sub(H[0][0]).divideScalar(Math.max(t, .01)); } this.throwRock(v.multiplyScalar(1.5)); }
       x.squeeze = sq; if (tr && !x.trigger) this.game.vrTrigger(i); x.trigger = tr; const btn = !!(gp.buttons[4] && gp.buttons[4].pressed); if (btn && !x.btn) this.game.toggleLamp(); x.btn = btn;
-      if (i === 1) { const ax = gp.axes.length > 2 ? gp.axes[2] : gp.axes[0] || 0; if (Math.abs(ax) > .7 && this.turnReady) { this.turnReady = false; this.turn(-Math.sign(ax) * Math.PI / 4); } else if (Math.abs(ax) < .3) this.turnReady = true; }
+      if (i === 1) { const ax = gp.axes.length > 2 ? gp.axes[2] : gp.axes[0] || 0; const mode = this.game.opts.turn; if (mode === 'smooth') { if (Math.abs(ax) > .25) this.turn(-Math.sign(ax) * (Math.abs(ax) - .25) / .75 * 2 * dt, true); } else if (Math.abs(ax) > .7 && this.turnReady) { this.turnReady = false; this.turn(-Math.sign(ax) * mode * Math.PI / 180); } else if (Math.abs(ax) < .3) this.turnReady = true; }
     }
   }
-  turn(a) { const p = this.head.clone(); this.yaw += a; const d = this.rig.position.clone().sub(p).applyAxisAngle(UP, a); this.rig.quaternion.premultiply(_q.setFromAxisAngle(UP, a)); this.rig.position.copy(p).add(d); this.rig.updateMatrixWorld(true); this.arms.hands.forEach(h => { h.last.sub(p).applyAxisAngle(UP, a).add(p); h.touching = false; }); this.body.vel.applyAxisAngle(UP, a); this.body.hist.length = 0; }
+  turn(a, smooth) { const p = this.head.clone(); this.yaw += a; const d = this.rig.position.clone().sub(p).applyAxisAngle(UP, a); this.rig.quaternion.premultiply(_q.setFromAxisAngle(UP, a)); this.rig.position.copy(p).add(d); this.rig.updateMatrixWorld(true); if (!smooth || !this.arms.hands.some(h => h.touching)) this.arms.hands.forEach(h => { h.last.sub(p).applyAxisAngle(UP, a).add(p); h.touching = false; }); this.body.vel.applyAxisAngle(UP, a); if (smooth) this.body.hist.forEach(h => h[0].applyAxisAngle(UP, a)); else this.body.hist.length = 0; }
 
   // ------------------------------------------------------------------ rocks
   pickRock(from, dist, hand) { const r = this.game.nearestRock(from, dist); if (!r) return false; this.held = r; r.hand = hand; r.state = 'held'; this.game.audio.click(from); return true; }
