@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hidden Gem</title>
+<meta name="description" content="A gorilla-movement horror game for PC and VR. It is blind. It hears your hands.">
+<meta name="theme-color" content="#07080a">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","three-mesh-bvh":"./vendor/three-mesh-bvh.js"}}</script>
+</head>
+<body class="loading">
+<canvas id="view"></canvas>
+<div id="hud" aria-hidden="true">
+  <div id="cross"></div>
+  <ol id="pips"></ol>
+  <div id="ear"><i></i><span>noise</span></div>
+  <p id="hint"></p>
+  <p id="line"></p>
+</div>
+<div id="red"></div>
+<main id="menu">
+  <section id="home">
+    <h1><img src="assets/title.webp" alt="Hidden Gem" width="1320" height="250"></h1>
+    <p class="tag">It is blind. It hears your hands.</p>
+    <div class="go">
+      <button id="play" disabled><span>Loading the mine</span><i id="bar"></i></button>
+      <button id="vr" hidden>Play in VR</button>
+    </div>
+    <p id="vrnote"></p>
+    <div class="how">
+      <div><h2>On PC</h2>
+        <dl><dt>W A S D</dt><dd>Bound along on your knuckles</dd><dt>Mouse 1 / 2</dt><dd>Grab with left / right hand, drag to haul yourself</dd><dt>Space</dt><dd>Leap, or kick off a wall</dd><dt>Shift</dt><dd>Creep quietly</dd><dt>E</dt><dd>Pick up and throw a rock</dd><dt>F</dt><dd>Headlamp</dd></dl></div>
+      <div><h2>In VR</h2>
+        <dl><dt>Your arms</dt><dd>Push off the ground and walls to move. No stick, no teleport</dd><dt>Climb</dt><dd>Press on a wall and pull down, hand over hand</dd><dt>Grip</dt><dd>Hold a rock, let go to throw</dd><dt>Right stick</dt><dd>Turn</dd><dt>A or X</dt><dd>Headlamp</dd></dl></div>
+    </div>
+  </section>
+  <section id="pause" hidden><h2 class="big">Paused</h2><div class="go"><button id="resume">Keep going</button><button id="quit" class="ghost">Give up</button></div></section>
+  <section id="dead" hidden><h2 class="big">It heard you</h2><p class="tag" id="deadline"></p><div class="go"><button id="again">Wake up</button></div></section>
+  <section id="won" hidden><h2 class="big">You got out</h2><p class="tag" id="wonline"></p><div class="go"><button id="replay">Go back down</button></div></section>
+  <form id="opts"><label>Volume <input id="vol" type="range" min="0" max="1" step=".05" value=".9"></label><label>Mouse speed <input id="sens" type="range" min=".3" max="2.5" step=".1" value="1"></label><label>Graphics <select id="gfx"><option value="high">High</option><option value="low">Fast</option></select></label></form>
+</main>
+<noscript>Hidden Gem needs JavaScript.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
