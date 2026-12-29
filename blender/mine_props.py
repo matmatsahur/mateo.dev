@@ -4,11 +4,15 @@ exec(open(ROOT + "/blender/layout.py", encoding="utf-8").read(), globals())
 from mathutils.bvhtree import BVHTree
 import json
 R.seed(21); P = {}; pi = math.pi
-D = coll("Dressing", fresh=True); LIB = coll("Game Objects", fresh=True)
+D = coll("Dressing", fresh=True); LIB = coll("Game Objects")
+for o in [o for o in LIB.objects if o.name.startswith(("LiftGate", "ThrowRock", "Gem_"))]: bpy.data.objects.remove(o, do_unlink=True)   # leaves the hands from creature.py alone
 cave = bpy.data.objects["CaveShell"]; cb = BVHTree.FromPolygons([v.co for v in cave.data.vertices], [p.vertices[:] for p in cave.data.polygons])
 def floor(x, y, z=1.0): h = cb.ray_cast(V((x, y, z)), V((0, 0, -1))); return h[0].z if h[0] else 0
 def ceil(x, y, z=1.0): h = cb.ray_cast(V((x, y, z)), V((0, 0, 1))); return h[0].z if h[0] else 4
 def wall(x, y, z, dx, dy): h = cb.ray_cast(V((x, y, z)), V((dx, dy, 0)).normalized()); return h[0]
+class quiet:   # extra detail built inside "with quiet():" does not disturb the random layout of everything after it
+    def __enter__(s): s.st = R.getstate()
+    def __exit__(s, *a): R.setstate(s.st)
 MK = {"lanterns": [], "glows": [], "gems": [], "rocks": [], "signs": []}
 
 # ---------- prototypes
@@ -65,7 +69,7 @@ def support(h=2.75, w=2.95):
         b.box((.12, .13, .85), (s * (w / 2 - .28), 0, h - .34), (0, s * .75, 0), bevel=.015, jit=.006)
         b.box((.23, .25, .05), (s * w / 2, 0, h - .5), (0, s * -.03, 0), "Metal", .005)
     b.box((w + .55, .24, .24), (0, 0, h + .06), (0, .012, 0), bevel=.02, jit=.014); return b.mesh()
-def platform(w=2.5, legs=()):
+def platform(w=2.5, legs=(), wall_hung=False):
     b = PB("Platform_%d" % int(legs[0] * 100)); n = 9
     for i in range(n):
         if i == 6 and legs[0] > 2: continue
@@ -73,9 +77,12 @@ def platform(w=2.5, legs=()):
     for s in (-1, 1): b.box((w + .1, .13, .15), (0, s * (w / 2 - .25), -.135), jit=.008)
     H = legs[0]
     for x in (-1, 1):
-        for y in (-1, 1): b.box((.16, .16, H + .3), (x * (w / 2 - .12), y * (w / 2 - .25), -H / 2 - .15), bevel=.02, jit=.01)
+        for y in (-1, 1): (PB("skip") if wall_hung else b).box((.16, .16, H + .3), (x * (w / 2 - .12), y * (w / 2 - .25), -H / 2 - .15), bevel=.02, jit=.01)
         if H > 2: b.rod((x * (w / 2 - .12), -(w / 2 - .25), -H + .5), (x * (w / 2 - .12), (w / 2 - .25), -.4), .05, 6, "Wood")
     return b.mesh()
+def lamppost(h):   # foot at z=0 so it stands ON things; arm along +x, lantern hook at (.5, 0, h - .17)
+    b = PB("LampPostShort"); b.box((.12, .12, h), (0, 0, h / 2), jit=.005); b.box((.28, .28, .035), (0, 0, .012), m="Metal", bevel=.006)
+    b.box((.68, .08, .08), (.26, 0, h - .13)); b.box((.05, .05, .4), (.15, 0, h - .29), (0, .8, 0)); b.box((.16, .16, .05), (0, 0, h - .13), m="Metal", bevel=.005); return b.mesh()
 def ladder(h):
     b = PB("Ladder_%d" % int(h * 10))
     for s in (-1, 1): b.box((.07, .09, h), (s * .28, 0, h / 2), jit=.004)
@@ -153,11 +160,14 @@ def cocoon():
     return b.mesh(70)
 
 P = dict(crate=crate(), barrel=barrel(), cart=cart(), lantern=lantern(), support=support(), bunk=bunk(), locker=locker(), table=table(), stool=stool(), pick=pick(), helmet=helmet(), skull=skull(), ribs=ribs(), bone=bone(), cocoon=cocoon())
+with quiet(): SHORT = 1.75; P["post"] = lamppost(SHORT)
 P["st"] = [stalag(R.uniform(1.1, 2.6), R.uniform(.28, .5)) for _ in range(4)]
 P["cc"] = [cluster("Crystal_Cyan", 9, 1.0, "_%d" % i) for i in range(3)]; P["cr"] = [cluster("Crystal_Red", 8, .9, "_%d" % i) for i in range(2)]
 def lamp(x, y, z, M=None, on=True, e=1.0):
     put(P["lantern"], D, (x, y, z), (0, 0, R.uniform(0, 3)), col=False)
     if on: MK["lanterns"].append([x, y, z - .31, e])
+def post_lamp(x, y, z, a, e):   # short post standing at z, arm and lantern reaching out in direction a
+    put(P["post"], D, (x, y, z), (0, 0, a)); lamp(x + math.cos(a) * .5, y + math.sin(a) * .5, z + SHORT - .17, e=e)
 def g(me, x, y, rz=None, col=True, dz=0, sc=1, tilt=(0, 0)): return put(me, D, (x, y, floor(x, y) + dz), (tilt[0], tilt[1], R.uniform(0, 6.3) if rz is None else rz), sc, col)
 
 # ---------- tunnels: supports, lanterns, rails
@@ -166,12 +176,19 @@ for name, (r, pts) in TUNNELS.items():
     for a, b in zip(path, path[1:]): L.append(L[-1] + (b - a).length)
     inside = lambda p: any(((p.x - x) / rx) ** 2 + ((p.y - y) / ry) ** 2 < .92 for x, y, rx, ry, h in ROOMS.values())
     k = 0; nxt = 0
+    def fit(j):   # half the free width at this spot, the centred position, and the ceiling height
+        t = (path[j + 1] - path[j]).normalized(); n = V((-t.y, t.x, 0)); q = path[j]; side = []
+        for s in (1, -1): side.append(min((lambda h: h[3] if h[0] else 3)(cb.ray_cast(V((q.x, q.y, z)) + t * d, n * s)) for z in (.15, .5, .9, 1.3, 1.7, 2.1, 2.4) for d in (-.1, .1)))
+        c = q + n * max(-.5, min(.5, (side[0] - side[1]) / 2)); return min(sum(side) / 2, 1.6), c, ceil(c.x, c.y, 1.3)
     for i, p in enumerate(path[:-1]):
         if inside(p) or L[i] < nxt: continue
-        nxt = L[i] + 3.7; t = path[i + 1] - p; yaw = math.atan2(t.y, t.x) - pi / 2
-        put(P["support"], D, (p.x, p.y, 0), (R.uniform(-.03, .03), R.uniform(-.03, .03), yaw + R.uniform(-.06, .06)))
-        dead = "nest" in name; q = p + V((math.cos(yaw), math.sin(yaw), 0)) * .55
-        if k % 2 == 0 or not dead: lamp(q.x, q.y, 2.68, on=not dead and (k % 2 == 0), e=1)
+        nxt = L[i] + 3.7; near = [j for j in range(len(path) - 1) if abs(L[j] - L[i]) < 1.1 and not inside(path[j])]; j = max(near, key=lambda j: fit(j)[0] - abs(L[j] - L[i]) * .1); half, p, top = fit(j)
+        sx = max(.66, min(1, (half - .05) / 1.475)); sz = max(.86, min(1, (top + .06) / 2.93))   # the frame is cut to fit the tunnel
+        t = path[j + 1] - path[j]; yaw = math.atan2(t.y, t.x) - pi / 2
+        put(P["support"], D, (p.x, p.y, 0), (R.uniform(-.03, .03), R.uniform(-.03, .03), yaw + R.uniform(-.06, .06)), (sx, 1, sz))
+        dead = "nest" in name; q = p + V((math.cos(yaw), math.sin(yaw), 0)) * .55 * sx
+        if cb.find_nearest(V((q.x, q.y, 2.4 * sz)))[3] < .3: q = p - (q - p)   # that side is rock: hang it from the other one
+        if k % 2 == 0 or not dead: lamp(q.x, q.y, 2.68 * sz, on=not dead and (k % 2 == 0), e=1)
         elif R.random() < .7: pass
         s = R.choice((-1, 1)); side = p + V((math.cos(yaw), math.sin(yaw), 0)) * s * 1.15 + t.normalized() * R.uniform(.9, 1.8)
         c = R.random()
@@ -211,9 +228,15 @@ for i in range(4): b.rod((-1.2 + i * .6, .02, .05), (-.6 + i * .6, .02, 1.25), .
 put(b.mesh(), LIB, (0, -1.6, .12), name="LiftGate")
 b = PB("SocketPanel"); b.box((1.5, .12, .5), (0, 0, 0), m="Metal", bevel=.03)
 for i in range(6): b.cyl(.085, .1, .05, 12, (-.575 + i * .23, -.07, 0), (pi / 2, 0, 0), "Metal")
-MK["sockets"] = [[-.575 + i * .23, -1.31 + .22, 3.12] for i in range(6)]
+MK["sockets"] = [[-.575 + i * .23, -1.31 + .11, 3.12] for i in range(6)]   # the lit gems sit in the cups
 put(b.mesh(), D, (0, -1.31, 3.12), (0, 0, pi), col=False)
-put(sign("SIX GEMS\nWAKE THE LIFT", .17, 1.35, .52), D, (2.15, -1.25, 1.75), (0, 0, pi - .35)); g(P["barrel"], 2.5, -1.6); lamp(-1.75, -1.1, 2.55, e=1.25); 
+with quiet():   # a frame round the gate carries the panel
+    b = PB("GateFrame")
+    for x in (-1, 1): b.box((.11, .11, 3.55), (x * 1.42, -1.33, 1.70), m="Metal"); b.rod((x * 1.42, -1.33, 2.75), (x * .95, -1.33, 3.44), .025, 6)
+    b.box((2.95, .1, .1), (0, -1.33, 3.44), m="Metal"); put(b.mesh(), D)
+put(sign("SIX GEMS\nWAKE THE LIFT", .17, 1.35, .52), D, (2.15, -1.25, 1.75), (0, 0, pi - .35))
+with quiet(): b = PB("SignPost"); b.box((.09, .07, 2.25), (0, .055, -.87), jit=.005); put(b.mesh(), D, (2.15, -1.25, 1.75), (0, 0, pi - .35))
+g(P["barrel"], 2.5, -1.6); lamp(-1.75, -1.1, 2.55, e=1.25); 
 b = PB("LampPost"); b.box((.12, .12, 2.9), (0, 0, 1.3), jit=.006); b.box((.7, .08, .08), (.25, 0, 2.62)); lp = b.mesh(); put(lp, D, (-2.25, -1.1, 0))
 put(sign("KEEP QUIET\nIT HEARS YOUR HANDS", .15, 1.75, .56, 1.5), D, (-2.0, 4.2, 1.25), (0, 0, .42), name="WarnSign")
 for x, y, s in ((3.6, 1.6, 1), (3.5, 2.55, .9), (3.55, 1.95, .75), (-3.7, -1.9, 1)): o = g(P["crate"], x, y, R.uniform(-.2, .2), sc=s); 
@@ -231,7 +254,7 @@ hts = [1.25, 2.45, 3.65, 4.85, 6.05, 7.2]
 for i, z in enumerate(hts):
     a = math.radians(-42 - 33 * i); rr = 5.5 - .12 * i; x, y = math.cos(a) * rr, 22 + math.sin(a) * rr
     put(platform(2.45, (z,)), D, (x, y, z), (R.uniform(-.02, .02), R.uniform(-.02, .02), a + pi / 2))
-    if i in (1, 3, 5): lamp(x + math.cos(a) * 1.0, y + math.sin(a) * 1.0, z + 1.35, e=1.1 if i < 5 else .7); put(lp, D, (x + math.cos(a) * 1.02 + .1, y + math.sin(a) * 1.02, z - 1.2 + 0), (0, 0, a), col=False)
+    if i in (1, 3, 5): post_lamp(x + math.cos(a) * 1.0, y + math.sin(a) * 1.0, z, a + pi, 1.1 if i < 5 else .7)
     if i == 5: MK["gems"].append(["hub", x, y, z + .45])
 g(P["crate"], 5.7, 20.0, .3); g(P["crate"], 6.5, 25.5, .8); g(P["barrel"], 5.9, 26.3); g(P["barrel"], -5.8, 26.6); g(P["barrel"], -5.2, 27.1); g(P["cart"], -4.0, 25.6, .9)
 for t, x, y, rz in (("LIFT", 1.75, 14.6, pi - .3), ("DEPOT", -7.0, 24.2, 1.2), ("BUNKS", 7.0, 24.3, -1.25), ("DEEP SHAFT", 1.7, 29.4, -.25)):
@@ -251,19 +274,36 @@ for i in range(15):
     if i % 2: g(R.choice(P["st"]), x, y, sc=R.uniform(.7, 1.15))
     else: s = R.uniform(.8, 1.5); g(R.choice(P["cc"]), x, y, sc=s); MK["glows"].append([x, y, floor(x, y) + .7, "cyan", s * .8])
 for i in range(9): x, y = -20 + R.uniform(-5, 5), 40 + R.uniform(-5, 5); z = ceil(x, y, 2); put(R.choice(P["st"]), D, (x, y, z + .3), (pi, 0, R.random() * 6), R.uniform(.7, 1.2))
-def slab(name, x, y, z, r, rz=0, th=.42): b = PB(name); b.ico(1, 3, (r, r * .82, th), (0, 0, 0), n=.32, nf=1.1, flat=th * .42); return put(b.mesh(60), D, (x, y, z), (0, 0, rz))
+def slab(name, x, y, z, r, rz=0, th=.42, root=True):
+    b = PB(name); b.ico(1, 3, (r, r * .82, th), (0, 0, 0), n=.32, nf=1.1, flat=th * .42)
+    if root:   # a shoulder of rock from under the slab into the cave wall, so nothing hangs in the air
+        with quiet():
+            h = cb.ray_cast(V((x, y, z - .35)), V((math.cos(rz), math.sin(rz), 0))); L = min(h[3] if h[0] else 2, 3.2); hx = (L + .75) / 2
+            b.ico(1, 3, (hx, r * .60, .50), (hx, 0, -.46), (0, .16, 0), n=.30, nf=1.4)
+    return put(b.mesh(60), D, (x, y, z), (0, 0, rz))
 for i, (a, z) in enumerate(((2.05, 1.15), (2.55, 2.3), (3.05, 3.45), (3.5, 4.5))): x, y = -20 + math.cos(a) * 6.3, 40 + math.sin(a) * 6.1; slab("GrottoLedge%d" % i, x, y, z, 1.45, a)
 MK["gems"].append(["grotto", x, y, z + .62]); c = put(P["cc"][0], D, (x - .75, y - .5, z + .1), (.3, 0, 1), .7); MK["glows"].append([x - .75, y - .5, z + .6, "cyan", .5])
 # ---------- deep shaft
 for i in range(9):
     a = math.radians(-60 + 47 * i); z = 1.15 + 1.13 * i; rr = 5.0; x, y = 3 + math.cos(a) * rr, 48 + math.sin(a) * rr
-    if i % 4 == 2: put(platform(2.3, (.6,)), D, (x, y, z), (.02, -.03, a + pi / 2))
+    if i % 4 == 2:
+        put(platform(2.3, (.6,), True), D, (x, y, z), (.02, -.03, a + pi / 2))
+        with quiet():   # two beams and two struts driven into the wall hold it up
+            b = PB("ShaftBracket%d" % i); o_ = V((math.cos(a), math.sin(a), 0)); t_ = V((-o_.y, o_.x, 0)); c = V((x, y, z)); reach = lambda p: (lambda h: h[3] if h[0] else 1.5)(cb.ray_cast(p, o_))
+            for s in (-1, 1):
+                p0 = c + t_ * s * .8 - o_ * 1.0 + V((0, 0, -.27)); b.rod(p0, p0 + o_ * (reach(p0) + .4), .08, 6, "Wood"); p1 = c + t_ * s * .8 + V((0, 0, -1.55)); b.rod(p0 + o_ * .45, p1 + o_ * (reach(p1) + .3), .06, 6, "Wood")
+            put(b.mesh(), D)
     else: slab("ShaftLedge%d" % i, x, y, z, 1.55, a)
-    if i in (0, 4, 7): lamp(3 + math.cos(a) * 4.6, 48 + math.sin(a) * 4.6, z + 2.0, e=1.15); put(lp, D, (3 + math.cos(a) * 5.05, 48 + math.sin(a) * 5.05, z - .62), (0, 0, a + pi), col=False)
+    if i in (0, 4, 7):   # stands on the ledge, as near the wall as the rock allows
+        o = D.objects[-1]; tb = BVHTree.FromPolygons([o.matrix_world @ v.co for v in o.data.vertices], [q.vertices[:] for q in o.data.polygons]); at = None
+        for rr_ in [5.0 + .05 * n for n in range(17, -1, -1)]:
+            px, py = 3 + math.cos(a) * rr_, 48 + math.sin(a) * rr_; h = tb.ray_cast(V((px, py, z + 1.2)), V((0, 0, -1)))
+            if h[0] and h[1].z > .8 and all(cb.find_nearest(V((px, py, h[0].z + k)))[3] > .22 for k in (.3, .9, 1.5, SHORT)): at = (px, py, h[0].z - .01); break
+        assert at, "no room for the lamp on ledge %d" % i; post_lamp(*at, a + pi, 1.15)
 MK["gems"].append(["shaft", x, y, z + .62])
 b = PB("ShaftRope")
 for i in range(26): b.rod((.05 * math.sin(i * .5), .05 * math.cos(i * .4), -i * .5), (.05 * math.sin(i * .5 + .5), .05 * math.cos(i * .4 + .4), -(i + 1) * .5), .035, 6, "Cloth")
-put(b.mesh(), D, (3, 48, 14.6)); g(P["ribs"], 3.6, 47.2); g(P["skull"], 3.9, 46.3, col=False); put(sign("DON'T LOOK DOWN", .15, 1.5, .34, 1.5), D, (.3, 44.6, 1.3), (0, 0, .5))
+put(b.mesh(), D, (3, 48, ceil(3, 48, 8) + .15)); g(P["ribs"], 3.6, 47.2); g(P["skull"], 3.9, 46.3, col=False); put(sign("DON'T LOOK DOWN", .15, 1.5, .34, 1.5), D, (.3, 44.6, 1.3), (0, 0, .5))
 # ---------- bunks
 for x, y, rz in ((27.6, 20.6, .1), (28.6, 17.6, 0), (27.0, 14.4, -.5), (20.0, 13.6, .4)): g(P["bunk"], x, y, rz)
 for i in range(4): put(P["locker"], D, (22.0 + i * .56, 13.0 + .05 * i, floor(22 + i * .5, 13.2)), (0, 0, pi + .06))
@@ -279,7 +319,7 @@ for i in range(8): a = R.uniform(0, 6.3); k = R.uniform(1.5, 4.8); x, y = 24 + m
 for i in range(6): a = R.uniform(0, 6.3); g(P["ribs"], 24 + math.cos(a) * R.uniform(1.2, 3.8), 42 + math.sin(a) * R.uniform(1.2, 3.6), col=False, sc=R.uniform(.9, 1.4))
 for i in range(30): a = R.uniform(0, 6.3); k = R.uniform(.2, 3.6); g(P["bone"], 24 + math.cos(a) * k, 42 + math.sin(a) * k, col=False, sc=R.uniform(.8, 1.4), tilt=(0, R.uniform(-.3, .3)))
 for i in range(9): a = R.uniform(0, 6.3); k = R.uniform(.5, 3); g(P["skull"], 24 + math.cos(a) * k, 42 + math.sin(a) * k, col=False, sc=R.uniform(.9, 1.2))
-slab("NestAltar", 24, 42, .25, 1.0, .4, .5); MK["gems"].append(["nest", 24, 42, .95]); put(sign("DO NOT ENTER", .19, 1.6, .36, 1.5, "Blood"), D, (14.2, 49.3, 1.25), (0, 0, 1.3)); put(sign("TURN BACK", .2, 1.4, .36, 1.5, "Blood"), D, (27.4, 28.2, 1.25), (0, 0, -.5))
+slab("NestAltar", 24, 42, .25, 1.0, .4, .5, root=False); MK["gems"].append(["nest", 24, 42, .95]); put(sign("DO NOT ENTER", .19, 1.6, .36, 1.5, "Blood"), D, (14.2, 49.3, 1.25), (0, 0, 1.3)); put(sign("TURN BACK", .2, 1.4, .36, 1.5, "Blood"), D, (27.4, 28.2, 1.25), (0, 0, -.5))
 
 # ---------- scattered boulders + throwable rock spots
 for i in range(46):

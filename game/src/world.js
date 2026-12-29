@@ -3,46 +3,54 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { Collider } from './physics.js';
-export const U = { bake: { value: 1 }, tint: { value: new THREE.Color(1, 1, 1) }, time: { value: 0 }, pulse: { value: 1 } };
+export const U = { bake: { value: 1 }, tint: { value: new THREE.Color(1, 1, 1) }, time: { value: 0 }, mon: { value: new THREE.Vector4(0, -99, 0, 1) }, lite: { value: 0 } }; // mon: where the Hollow is (lanterns die around it), lite: 1 = skip rock normal maps on slow headsets
+const GUTTER = 'mix(uMon.w, 1., smoothstep(2.5, 8.5, distance(vWP, uMon.xyz)))';
 const KIND = { Cave: 0, Wood: 1, Metal: 2, Cloth: 3 };
 
 function patch(mat, mode) {
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uBake: U.bake, uTint: U.tint });
+    Object.assign(s.uniforms, { uBake: U.bake, uTint: U.tint, uMon: U.mon, uLite: U.lite });
     if (mode === 'cave') Object.assign(s.uniforms, { tC: { value: mat.userData.c }, tN: { value: mat.userData.n } });
     if (mode === 'hide') Object.assign(s.uniforms, { tH: { value: mat.userData.h }, uS: { value: mat.userData.s || 1.6 }, uB: { value: mat.userData.b || .012 } });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aBake; varying vec4 vBake; varying vec3 vWP; varying vec3 vWN;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvBake = aBake; ${mode === 'hide' ? 'vWP = position; vWN = normal;' : 'vWP = (modelMatrix * vec4(position, 1.)).xyz; vWN = mat3(modelMatrix) * normal;'}`);
     let f = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec4 vBake; varying vec3 vWP; varying vec3 vWN; uniform float uBake; uniform vec3 uTint;
+      varying vec4 vBake; varying vec3 vWP; varying vec3 vWN; uniform float uBake; uniform vec3 uTint; uniform vec4 uMon; uniform float uLite;
       ${mode === 'cave' ? 'uniform sampler2D tC; uniform sampler2D tN; vec3 gTW; vec3 gWN; float gDet = 1.; const float TS = .28;' : ''}
       ${mode === 'hide' ? 'uniform sampler2D tH; uniform float uS; uniform float uB; float hideH(vec3 p, vec3 w){ return texture2D(tH, p.zy * uS).g * w.x + texture2D(tH, p.xz * uS).g * w.y + texture2D(tH, p.xy * uS).g * w.z; }' : ''}`);
     if (mode === 'cave') f = f.replace('#include <map_fragment>', `gWN = normalize(vWN); gTW = pow(abs(gWN), vec3(5.)); gTW /= gTW.x + gTW.y + gTW.z;
         vec3 alb = texture2D(tC, vWP.zy * TS).rgb * gTW.x + texture2D(tC, vWP.xz * TS).rgb * gTW.y + texture2D(tC, vWP.xy * TS).rgb * gTW.z; diffuseColor.rgb *= alb;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(.42 + dot(alb, vec3(1.1)), .45, .95);')
-      .replace('#include <normal_fragment_maps>', `vec3 nx = texture2D(tN, vWP.zy * TS).xyz * 2. - 1., ny = texture2D(tN, vWP.xz * TS).xyz * 2. - 1., nz = texture2D(tN, vWP.xy * TS).xyz * 2. - 1.;
+      .replace('#include <normal_fragment_maps>', `if (uLite < .5) { vec3 nx = texture2D(tN, vWP.zy * TS).xyz * 2. - 1., ny = texture2D(tN, vWP.xz * TS).xyz * 2. - 1., nz = texture2D(tN, vWP.xy * TS).xyz * 2. - 1.;
         nx = vec3(nx.xy + gWN.zy, abs(nx.z) * gWN.x); ny = vec3(ny.xy + gWN.xz, abs(ny.z) * gWN.y); nz = vec3(nz.xy + gWN.xy, abs(nz.z) * gWN.z);
-        vec3 wn = normalize(nx.zyx * gTW.x + ny.xzy * gTW.y + nz.xyz * gTW.z); gDet = .35 + .65 * pow(clamp(dot(wn, gWN), 0., 1.), 5.) + .35 * (wn.y - gWN.y); normal = normalize((viewMatrix * vec4(wn, 0.)).xyz);`);
+        vec3 wn = normalize(nx.zyx * gTW.x + ny.xzy * gTW.y + nz.xyz * gTW.z); gDet = .35 + .65 * pow(clamp(dot(wn, gWN), 0., 1.), 5.) + .35 * (wn.y - gWN.y); normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); }`);
     if (mode === 'hide') f = f.replace('#include <map_fragment>', 'diffuseColor.rgb *= vBake.rgb * 1.15;')
       .replace('#include <normal_fragment_maps>', `vec3 hw = pow(abs(normalize(vWN)), vec3(4.)); hw /= hw.x + hw.y + hw.z; float hh = hideH(vWP, hw) * uB; vec3 sp = -vViewPosition, sx = dFdx(sp), sy = dFdy(sp), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         vec3 gr = sign(dt) * (dFdx(hh) * r1 + dFdy(hh) * r2); normal = normalize(abs(dt) * normal - gr);`);
-    f = f.replace('#include <aomap_fragment>', mode === 'hide' ? 'reflectedLight.indirectDiffuse *= vBake.a; reflectedLight.directDiffuse *= .35 + .65 * vBake.a; reflectedLight.directSpecular *= vBake.a;' :
-      `vec3 bl = vBake.rgb * vBake.rgb * 4. * uBake * uTint${mode === 'cave' ? ' * max(gDet, 0.)' : ''}; float bao = vBake.a; reflectedLight.indirectDiffuse *= bao; reflectedLight.indirectDiffuse += diffuseColor.rgb * bl; reflectedLight.directDiffuse *= .45 + .55 * bao; reflectedLight.directSpecular *= bao;`);
+    f = f.replace('#include <aomap_fragment>', mode === 'hide' ? 'reflectedLight.indirectDiffuse *= vBake.a; float nearK = clamp(length(vViewPosition) / .9, .15, 1.); nearK *= nearK; reflectedLight.directDiffuse *= (.35 + .65 * vBake.a) * nearK; reflectedLight.directSpecular *= vBake.a * nearK;' :
+      `vec3 bl = vBake.rgb * vBake.rgb * 4. * uBake * uTint * ${GUTTER}${mode === 'cave' ? ' * max(gDet, 0.)' : ''}; float bao = vBake.a; reflectedLight.indirectDiffuse *= bao; reflectedLight.indirectDiffuse += diffuseColor.rgb * bl; reflectedLight.directDiffuse *= .45 + .55 * bao; reflectedLight.directSpecular *= bao;`);
     s.fragmentShader = f;
   };
   mat.customProgramCacheKey = () => 'hg-' + mode; return mat;
 }
 
+function lampMat() { // the glowing glass itself, dimmed the same way
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.3, .8) }); m.onBeforeCompile = s => {
+    s.uniforms.uMon = U.mon; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(position, 1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform vec4 uMon;').replace('#include <map_fragment>', `diffuseColor.rgb *= ${GUTTER};`);
+  }; m.customProgramCacheKey = () => 'hg-lamp'; return m;
+}
+
 export async function loadWorld(renderer, onProgress) {
   const mgr = new THREE.LoadingManager(); let done = 0; mgr.onProgress = (u, l, t) => onProgress && onProgress(Math.max(done, done = l / Math.max(t, 12)));
-  const tl = new THREE.TextureLoader(mgr), aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const tl = new THREE.TextureLoader(mgr), aniso = Math.min(/OculusBrowser|Quest/.test(navigator.userAgent) ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
   const tex = (n, srgb) => tl.loadAsync(`assets/tex/${n}.jpg`).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
   const draco = new DRACOLoader(mgr); draco.setDecoderPath('vendor/three/addons/libs/draco/'); const gl = new GLTFLoader(mgr); gl.setDRACOLoader(draco); const glb = n => gl.loadAsync(`assets/${n}.glb`);
   const [info, mine, objects, hollow, rc, rn, wc, wn, mc, mn, hh] = await Promise.all([fetch('assets/mine.json').then(r => r.json()), glb('mine'), glb('objects'), glb('hollow'), tex('rock_c', 1), tex('rock_n'), tex('wood_c', 1), tex('wood_n'), tex('metal_c', 1), tex('metal_n'), tex('hide_h')]);
   draco.dispose(); const S = (o, m = 'std') => { const { userData, ...r } = o, x = new THREE.MeshStandardMaterial(r); Object.assign(x.userData, userData || {}); return patch(x, m); };
   const M = {
     Cave: S({ userData: { c: rc, n: rn }, roughness: .8 }, 'cave'), Wood: S({ map: wc, normalMap: wn, roughness: .82 }), Metal: S({ map: mc, normalMap: mn, roughness: .55, metalness: .45 }), Bone: S({ color: 0x9c8f72, roughness: .6 }), Cloth: S({ color: 0x3a3128, roughness: 1 }), Paint: S({ color: 0xc9bb98, roughness: .9 }), Blood: S({ color: 0x6b0d08, roughness: .4 }),
-    Lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.3, .8) }), Crystal_Cyan: new THREE.MeshStandardMaterial({ color: 0x0a5a70, emissive: 0x18b8e8, emissiveIntensity: .85, roughness: .12, flatShading: true }), Crystal_Red: new THREE.MeshStandardMaterial({ color: 0x5a0508, emissive: 0xff1420, emissiveIntensity: .8, roughness: .12, flatShading: true }),
+    Lamp: lampMat(), Crystal_Cyan: new THREE.MeshStandardMaterial({ color: 0x0a5a70, emissive: 0x18b8e8, emissiveIntensity: .85, roughness: .12, flatShading: true }), Crystal_Red: new THREE.MeshStandardMaterial({ color: 0x5a0508, emissive: 0xff1420, emissiveIntensity: .8, roughness: .12, flatShading: true }),
     Hide: S({ userData: { h: hh, s: 1.7, b: .016 }, roughness: .5 }, 'hide'), Fur: S({ userData: { h: hh, s: 9, b: .004 }, roughness: .85 }, 'hide'), Palm: S({ userData: { h: hh, s: 7, b: .003 }, roughness: .6, color: 0xffd8cc }, 'hide'), Teeth: new THREE.MeshStandardMaterial({ color: 0xa8946a, roughness: .3 }), Mouth: new THREE.MeshStandardMaterial({ color: 0x4a0608, roughness: .22 }), EyeGem: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, .13, .16), fog: false }),
   };
   M.Palm.color.multiplyScalar(2.2); M.Fur.color.multiplyScalar(2.4);

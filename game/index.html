@@ -26,7 +26,7 @@
     <p class="tag">It is blind. It hears your hands.</p>
     <div class="go">
       <button id="play" disabled><span>Loading the mine</span><i id="bar"></i></button>
-      <button id="vr" hidden>Play in VR</button>
+      <button class="govr" id="vr" hidden>Play in VR</button>
     </div>
     <p id="vrnote"></p>
     <div class="how">
@@ -36,10 +36,10 @@
         <dl><dt>Your arms</dt><dd>Push off the ground and walls to move. No stick, no teleport</dd><dt>Climb</dt><dd>Press on a wall and pull down, hand over hand</dd><dt>Grip</dt><dd>Hold a rock, let go to throw</dd><dt>Right stick</dt><dd>Turn</dd><dt>A or X</dt><dd>Headlamp</dd></dl></div>
     </div>
   </section>
-  <section id="pause" hidden><h2 class="big">Paused</h2><div class="go"><button id="resume">Keep going</button><button id="quit" class="ghost">Give up</button></div></section>
-  <section id="dead" hidden><h2 class="big">It heard you</h2><p class="tag" id="deadline"></p><div class="go"><button id="again">Wake up</button></div></section>
-  <section id="won" hidden><h2 class="big">You got out</h2><p class="tag" id="wonline"></p><div class="go"><button id="replay">Go back down</button></div></section>
-  <form id="opts"><label>Volume <input id="vol" type="range" min="0" max="1" step=".05" value=".9"></label><label>Mouse speed <input id="sens" type="range" min=".3" max="2.5" step=".1" value="1"></label><label>Graphics <select id="gfx"><option value="high">High</option><option value="low">Fast</option></select></label></form>
+  <section id="pause" hidden><h2 class="big">Paused</h2><div class="go"><button id="resume">Keep going</button><button class="govr" hidden>Back into VR</button><button id="quit" class="ghost">Give up</button></div></section>
+  <section id="dead" hidden><h2 class="big">It heard you</h2><p class="tag" id="deadline"></p><div class="go"><button id="again">Wake up</button><button class="govr" hidden>Wake up in VR</button></div></section>
+  <section id="won" hidden><h2 class="big">You got out</h2><p class="tag" id="wonline"></p><div class="go"><button id="replay">Go back down</button><button class="govr" hidden>Go back down in VR</button></div></section>
+  <form id="opts"><label>Volume <input id="vol" type="range" min="0" max="1" step=".05" value=".9"></label><label>Mouse speed <input id="sens" type="range" min=".3" max="2.5" step=".1" value="1"></label><label>Brightness <input id="bright" type="range" min=".6" max="2" step=".05" value="1"></label><label>Difficulty <select id="diff"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Nightmare</option></select></label><label>VR turning <select id="turn"><option value="45">Snap 45°</option><option value="30">Snap 30°</option><option value="smooth">Smooth</option></select></label><label>Graphics <select id="gfx"><option value="high">High</option><option value="low">Fast</option></select></label></form>
 </main>
 <noscript>Hidden Gem needs JavaScript.</noscript>
 <script type="module" src="src/main.js"></script>
